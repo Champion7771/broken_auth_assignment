@@ -1,3 +1,4 @@
+require("dotenv").config();
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
@@ -13,8 +14,10 @@ const loginSessions = {};
 const otpStore = {};
 
 // Middleware
-app.use(requestLogger);
 app.use(express.json());
+app.use(requestLogger);
+app.use(cookieParser());
+
 
 
 app.get("/", (req, res) => {
@@ -36,8 +39,8 @@ app.post("/auth/login", (req, res) => {
 
     // Generate session and OTP
     const loginSessionId = Math.random().toString(36).substring(7);
-    const otp = Math.floor(100000 + Math.random() * 900000); // 6-digit OTP
-
+    const otp = String(Math.floor(100000 + Math.random() * 900000)); // 6-digit OTP
+    
     // Store session with 2-minute expiry
     loginSessions[loginSessionId] = {
       email,
@@ -49,7 +52,8 @@ app.post("/auth/login", (req, res) => {
     // Store OTP
     otpStore[loginSessionId] = otp;
 
-    console.log(`[OTP] Session ${loginSessionId} generated`);
+    console.log(`[OTP] Session ${loginSessionId} generated with OTP: ${otp}`);
+
 
     return res.status(200).json({
       message: "OTP sent",
@@ -83,7 +87,7 @@ app.post("/auth/verify-otp", (req, res) => {
       return res.status(401).json({ error: "Session expired" });
     }
 
-    if (parseInt(otp) !== otpStore[loginSessionId]) {
+    if (otp !== otpStore[loginSessionId]) {
       return res.status(401).json({ error: "Invalid OTP" });
     }
 
@@ -109,15 +113,15 @@ app.post("/auth/verify-otp", (req, res) => {
 
 app.post("/auth/token", (req, res) => {
   try {
-    const token = req.headers.authorization;
+    const sessionId = req.cookies.session_token;
 
-    if (!token) {
+    if (!sessionId) {
       return res
         .status(401)
         .json({ error: "Unauthorized - valid session required" });
     }
 
-    const session = loginSessions[token.replace("Bearer ", "")];
+    const session = loginSessions[sessionId];
 
     if (!session) {
       return res.status(401).json({ error: "Invalid session" });
@@ -129,7 +133,7 @@ app.post("/auth/token", (req, res) => {
     const accessToken = jwt.sign(
       {
         email: session.email,
-        sessionId: token,
+        sessionId: sessionId,
       },
       secret,
       {
